@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://api.binance.com https://open.er-api.com; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0a0c10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dash">
+<title>Dash</title>
+<style>
+:root{color-scheme:dark;--bg:#0a0c10;--card:#12161d;--line:#232a35;--fg:#e8eaed;--mut:#9aa3af;--acc:#e8eaed;--btc:#d98a0b;--eth:#6f73f0;--st:#12a594;--out:#707a88;--ok:#3ecf7a;--bad:#ff7b72;--warn:#f0b429}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{color:var(--fg);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;min-height:44px;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--fg);outline-offset:2px;border-radius:8px}
+.mut{color:var(--mut)}.peq{font-size:13px}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.lin{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#trava{min-height:80vh;display:grid;place-content:center;gap:12px;width:min(320px,100%);margin:0 auto}
+#trava h1{font-size:22px;font-weight:600}
+#trava input{width:100%;font-size:16px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+#trava button{background:var(--acc);color:#0a0c10;font-weight:600;border-radius:12px;min-height:48px}
+#trava button:disabled{opacity:.6}
+#erro{color:var(--bad);font-size:14px;min-height:20px}
+.topo{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.topo .acoes{display:flex;gap:4px;margin-right:-10px}
+.topo button{padding:0 10px;color:var(--mut);font-size:14px}
+.total{font-size:clamp(38px,11vw,52px);font-weight:650;letter-spacing:-.025em;line-height:1.05}
+.sub{margin-top:6px;font-size:17px;color:var(--mut)}
+.cot{display:flex;flex-wrap:wrap;gap:4px 18px;margin:14px 0 24px;font-size:13px;color:var(--mut)}.cot b{color:var(--fg);font-weight:500}
+.seg{display:flex;gap:2px;height:10px;margin-bottom:12px}.seg i{display:block;border-radius:2px;min-width:3px}
+.seg i:first-child{border-radius:5px 2px 2px 5px}.seg i:last-child{border-radius:2px 5px 5px 2px}
+.leg{display:grid;gap:6px;margin-bottom:8px;font-size:14px}
+.leg div{display:grid;grid-template-columns:1fr auto 52px;gap:10px}.leg span:last-child{text-align:right}
+.pt{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:9px}
+section{background:var(--card);border-radius:16px;padding:16px;margin-top:12px}
+h2{font-size:16px;font-weight:600}
+.linha{padding-top:12px}.barra{height:4px;border-radius:2px;background:var(--line);margin-top:6px}.barra i{display:block;height:100%;border-radius:2px}
+.linha .val{text-align:right}
+.delta{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.per button{padding:0 10px;font-size:13px;color:var(--mut)}.per button[aria-pressed=true]{color:var(--fg);font-weight:600}
+#graf{position:relative;touch-action:pan-y}#graf svg{display:block;width:100%;height:150px;overflow:visible}
+#dica{position:absolute;top:0;background:#1d232d;border-radius:8px;padding:6px 9px;font-size:12px;pointer-events:none;white-space:nowrap}
+details{margin-top:8px}summary{color:var(--mut);font-size:13px;cursor:pointer;padding:8px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;padding:5px 0;font-weight:400}th{color:var(--mut)}td:first-child,th:first-child{text-align:left}
+.rol{max-height:260px;overflow:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<form id="trava" hidden>
+  <h1>Dash</h1>
+  <input id="usuario" type="text" autocomplete="username" value="dash" hidden>
+  <label class="mut peq" for="senha">Senha</label>
+  <input id="senha" type="password" autocomplete="current-password" required>
+  <button id="entrar">Abrir</button>
+  <div id="erro" role="alert"></div>
+</form>
+<main id="app" hidden></main>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const BL = ['BTC','ETH','Stables','Outros'], COR = {BTC:'var(--btc)',ETH:'var(--eth)',Stables:'var(--st)',Outros:'var(--out)'};
+let D = null, K = null, SALT = '', oculto = ler('oculto') === '1', periodo = '30', recado = '';
+function ler(k){ try{ return localStorage.getItem('dash_'+k); }catch{ return null; } }
+function gravar(k,v){ try{ localStorage.setItem('dash_'+k,v); }catch{} }
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';');
+const M = s => oculto ? '•••••' : s;
+const n0 = v => Math.round(v).toLocaleString('pt-BR');
+const usd = v => M('US$ ' + n0(v)), brl = v => M('R$ ' + n0(v));
+const qt = v => v.toLocaleString('pt-BR',{maximumFractionDigits:4});
+const pct = v => v > 0 && v < 1 ? '<1%' : v.toLocaleString('pt-BR',{maximumFractionDigits:1}) + '%';
+const sinal = v => v > 0 ? '+' : v < 0 ? '−' : '';
+const dia = d => d.slice(8,10) + '/' + d.slice(5,7);
+
+// ---- chave guardada no aparelho (IndexedDB, não exportável) ----
+function banco(modo, f){ return new Promise((ok,no) => {
+  const r = indexedDB.open('dash',1);
+  r.onupgradeneeded = () => r.result.createObjectStore('k');
+  r.onerror = () => no(r.error);
+  r.onsuccess = () => { const t = r.result.transaction('k',modo), q = f(t.objectStore('k')); t.oncomplete = () => { r.result.close(); ok(q.result); }; t.onerror = () => no(t.error); };
+});}
+const de64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function derivar(senha, e){
+  const b = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:de64(e.salt),iterations:e.iter}, b, {name:'AES-GCM',length:256}, false, ['decrypt']);
+}
+async function abrir(e, k){
+  const p = await crypto.subtle.decrypt({name:'AES-GCM',iv:de64(e.iv)}, k, de64(e.dados));
+  return JSON.parse(new TextDecoder().decode(p));
+}
+async function baixar(){
+  const r = await fetch('saldo.json?_=' + Date.now(), {cache:'no-store'});
+  if (r.status === 404) throw new Error('Ainda não há saldo publicado. Rode a automação no GitHub.');
+  if (!r.ok) throw new Error('Não consegui baixar o saldo (' + r.status + ').');
+  return r.json();
+}
+
+// ---- preços ao vivo: só BTC, ETH e dólar; o resto usa o preço da Zerion ----
+async function precos(){
+  const j = u => fetch(u,{signal:AbortSignal.timeout(8000)}).then(r => { if(!r.ok) throw 0; return r.json(); });
+  const [b,e,f] = await Promise.allSettled([
+    j('https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT'), j('https://api.binance.com/api/v3/ticker/price?symbol=ETHUSDT'), j('https://open.er-api.com/v6/latest/USD')]);
+  if (+b.value?.price > 0) D.px.BTC = +b.value.price;
+  if (+e.value?.price > 0) D.px.ETH = +e.value.price;
+  if (f.value?.rates?.BRL > 0) D.fx = f.value.rates.BRL;
+  D.vivo = +b.value?.price > 0 && +e.value?.price > 0;
+  for (const bl of ['BTC','ETH']) for (const l of D.blocos[bl]) l.u = l.q * D.px[bl];
+}
+
+async function atualizar(){
+  const bt = $('#bt'); if (bt){ bt.disabled = true; bt.textContent = 'Atualizando…'; }
+  recado = '';
+  try{
+    const e = await baixar();
+    if (e.salt !== SALT) return sair();
+    D = await abrir(e, K);
+  }catch(x){ recado = x.name === 'OperationError' ? 'A senha mudou. Saia e entre de novo.' : x instanceof TypeError ? 'Sem conexão. Mostrando o último saldo.' : x.message; }
+  if (D){ await precos(); desenhar(); }
+}
+
+function idade(){
+  const m = Math.max(0, Math.round((Date.now() - new Date(D.em)) / 60000));
+  const t = m < 60 ? m + ' min' : m < 2880 ? Math.round(m/60) + ' h' : Math.round(m/1440) + ' dias';
+  return {t, velho: m > 480};
+}
+function desenhar(){
+  const tot = {}, qtd = {};
+  for (const b of BL){ tot[b] = D.blocos[b].reduce((s,l)=>s+l.u,0); qtd[b] = D.blocos[b].reduce((s,l)=>s+(l.q||0),0); }
+  const g = BL.reduce((s,b)=>s+tot[b],0), pos = BL.reduce((s,b)=>s+Math.max(tot[b],0),0) || 1;
+  const id = idade(), h0 = D.hist[0];
+  const bloco = b => {
+    const ls = D.blocos[b]; if (!ls.length) return '';
+    const max = Math.max(...ls.map(l=>Math.abs(l.u)),1);
+    let delta = '';
+    if (D.hist.length > 1 && (b === 'ETH' || b === 'Stables')){
+      const v = b === 'ETH' ? qtd.ETH - h0.eth : tot.Stables - h0.st, z = Math.abs(v) < (b==='ETH' ? .00005 : .5);
+      delta = `<div class="lin delta peq"><span class="mut">Desde ${dia(h0.d)}</span><span class="num" style="color:${z?'var(--mut)':v>0?'var(--ok)':'var(--bad)'}">${z ? 'sem mudança' : M(sinal(v) + (b==='ETH' ? qt(Math.abs(v)) + ' ETH' : 'US$ ' + n0(Math.abs(v))))}</span></div>`;
+    }
+    const un = b === 'BTC' || b === 'ETH' ? b : '';
+    return `<section><div class="lin"><h2>${b}</h2><span class="num" style="font-weight:600">${usd(tot[b])}</span></div>
+      ${un ? `<div class="mut peq num">${M(qt(qtd[b]) + ' ' + un)}</div>` : ''}
+      ${ls.map(l => `<div class="linha"><div class="lin"><span>${esc(l.n)}</span><span class="val"><span class="num">${usd(l.u)}</span>${l.unit && l.q ? ` <span class="mut peq num">${M(qt(l.q)+' '+esc(l.unit))}</span>` : ''}</span></div>
+        ${ls.length > 1 ? `<div class="barra"><i style="width:${Math.max(Math.abs(l.u)/max*100,1)}%;background:${l.u<0?'var(--bad)':COR[b]}"></i></div>` : ''}</div>`).join('')}${delta}</section>`;
+  };
+  $('#app').innerHTML = `
+    <div class="topo"><span class="peq" style="color:${id.velho?'var(--warn)':'var(--mut)'}">${id.velho?'Saldo antigo: ':'Saldo de '}${id.t} atrás</span>
+      <span class="acoes"><button id="olho" aria-pressed="${oculto}">${oculto?'Mostrar':'Ocultar'}</button><button id="bt">Atualizar</button></span></div>
+    <div class="total">${usd(g)}</div>
+    <div class="sub">${D.fx ? brl(g*D.fx) : ''}</div>
+    ${recado ? `<div class="peq" role="status" style="color:var(--warn);margin-top:8px">${esc(recado)}</div>` : ''}
+    <div class="cot"><span>BTC <b class="num">US$ ${n0(D.px.BTC)}</b></span><span>ETH <b class="num">US$ ${n0(D.px.ETH)}</b></span>${D.fx?`<span>Dólar <b class="num">R$ ${D.fx.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</b></span>`:''}${D.vivo?'':'<span>preços da última coleta</span>'}</div>
+    <div class="seg" role="img" aria-label="${BL.map(b=>b+' '+pct(Math.max(tot[b],0)/pos*100)).join(', ')}">${BL.filter(b=>tot[b]>0).map(b=>`<i title="${b} ${pct(tot[b]/pos*100)}" style="flex:${tot[b]/pos} 0 0;background:${COR[b]}"></i>`).join('')}</div>
+    <div class="leg">${BL.map(b=>`<div><span><i class="pt" style="background:${COR[b]}"></i>${b}</span><span class="num">${usd(tot[b])}</span><span class="num mut">${pct(Math.max(tot[b],0)/pos*100)}</span></div>`).join('')}</div>
+    <div class="mut peq">Volátil ${pct((pos-Math.max(tot.Stables,0))/pos*100)}, estável ${pct(Math.max(tot.Stables,0)/pos*100)}</div>
+    <section id="evo"></section>
+    ${BL.map(bloco).join('')}
+    <div style="text-align:center;margin-top:16px"><button id="sair" class="mut peq">Sair deste aparelho</button></div>`;
+  $('#olho').onclick = () => { oculto = !oculto; gravar('oculto', oculto?'1':'0'); desenhar(); };
+  $('#bt').onclick = atualizar; $('#sair').onclick = sair;
+  evolucao(g);
+}
+function evolucao(g){
+  const el = $('#evo'), hj = D.hist.map((h,i,a) => i === a.length-1 ? {...h, usd:g} : h);
+  if (hj.length < 2){ el.innerHTML = '<h2>Evolução</h2><div class="mut peq" style="margin-top:4px">O gráfico aparece a partir do segundo dia de coleta.</div>'; return; }
+  const lim = new Date(); lim.setDate(lim.getDate() - (periodo === 'tudo' ? 9999 : +periodo));
+  let H = hj.filter(h => new Date(h.d+'T12:00:00') >= lim); if (H.length < 2) H = hj.slice(-2);
+  const v = g - H[0].usd, p = H[0].usd ? v/H[0].usd*100 : 0;
+  const X = H.map(h => +new Date(h.d+'T12:00:00')), Y = H.map(h=>h.usd);
+  const W = Math.max(el.clientWidth-32,200), A = 150, lo = Math.min(...Y), hi = Math.max(...Y), f = (hi-lo||hi*.02||1)*.12;
+  const x = i => (X[i]-X[0])/(X[X.length-1]-X[0])*(W-12)+6, y = q => A-8-(q-lo+f)/(hi-lo+2*f)*(A-16);
+  const pts = H.map((h,i)=>x(i).toFixed(1)+','+y(h.usd).toFixed(1)), fim = H.length-1;
+  el.innerHTML = `<div class="lin" style="align-items:center"><h2>Evolução</h2><span class="per">${[['7','7 d'],['30','30 d'],['365','1 ano'],['tudo','Tudo']].map(([k,t])=>`<button data-p="${k}" aria-pressed="${k===periodo}">${t}</button>`).join('')}</span></div>
+    <div class="peq" style="margin-bottom:10px"><span class="num" style="color:${v>=0?'var(--ok)':'var(--bad)'}">${M(sinal(v)+'US$ '+n0(Math.abs(v)))} (${sinal(p)}${pct(Math.abs(p))})</span> <span class="mut">desde ${dia(H[0].d)}</span></div>
+    <div id="graf"><svg viewBox="0 0 ${W} ${A}" preserveAspectRatio="none" role="img" aria-label="Total em dólar de ${dia(H[0].d)} a ${dia(H[fim].d)}">
+      <line x1="0" x2="${W}" y1="${A-1}" y2="${A-1}" stroke="var(--line)"/>
+      <path d="M${pts.join('L')}L${x(fim)},${A-1}L${x(0)},${A-1}Z" fill="#e8eaed" opacity=".07"/>
+      <path d="M${pts.join('L')}" fill="none" stroke="#e8eaed" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <line id="mira" y1="0" y2="${A}" stroke="var(--mut)" visibility="hidden"/><circle id="bola" cx="${x(fim)}" cy="${y(Y[fim])}" r="4.5" fill="#e8eaed" stroke="var(--card)" stroke-width="2"/></svg><div id="dica" hidden></div></div>
+    <div class="lin mut" style="font-size:12px;margin-top:4px"><span>${dia(H[0].d)}</span><span>${dia(H[fim].d)}</span></div>
+    <details><summary>Ver em tabela</summary><div class="rol"><table><tr><th>Dia</th><th>Total US$</th><th>ETH</th><th>Stables US$</th></tr>${[...H].reverse().map(h=>`<tr class="num"><td>${dia(h.d)}</td><td>${M(n0(h.usd))}</td><td>${M(qt(h.eth))}</td><td>${M(n0(h.st))}</td></tr>`).join('')}</table></div></details>`;
+  el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { periodo = b.dataset.p; evolucao(g); });
+  const gr = $('#graf'), dica = $('#dica');
+  const mostrar = ev => {
+    const r = gr.getBoundingClientRect(), mx = (ev.clientX-r.left)/r.width*W; let i = 0;
+    H.forEach((_,k) => { if (Math.abs(x(k)-mx) < Math.abs(x(i)-mx)) i = k; });
+    $('#mira').setAttribute('x1',x(i)); $('#mira').setAttribute('x2',x(i)); $('#mira').setAttribute('visibility','visible');
+    $('#bola').setAttribute('cx',x(i)); $('#bola').setAttribute('cy',y(Y[i]));
+    dica.hidden = false; dica.textContent = dia(H[i].d) + '  ' + usd(Y[i]);
+    dica.style.left = Math.min(Math.max(x(i)/W*r.width - dica.offsetWidth/2,0), r.width-dica.offsetWidth) + 'px';
+  };
+  const fora = () => { dica.hidden = true; $('#mira').setAttribute('visibility','hidden'); $('#bola').setAttribute('cx',x(fim)); $('#bola').setAttribute('cy',y(Y[fim])); };
+  gr.onpointermove = mostrar; gr.onpointerdown = mostrar; gr.onpointerleave = fora; gr.onpointercancel = fora;
+}
+
+async function entrou(e, k, dados){ K = k; SALT = e.salt; D = dados; $('#trava').hidden = true; $('#app').hidden = false; desenhar(); await precos(); desenhar(); }
+async function sair(){ try{ await banco('readwrite', s => s.delete('k')); }catch{} location.reload(); }
+$('#trava').onsubmit = async ev => {
+  ev.preventDefault(); const b = $('#entrar'); b.disabled = true; b.textContent = 'Abrindo…'; $('#erro').textContent = '';
+  try{
+    const e = await baixar(), k = await derivar($('#senha').value, e), d = await abrir(e, k);
+    try{ await banco('readwrite', s => s.put({k, salt:e.salt}, 'k')); }catch{}
+    $('#senha').value = ''; await entrou(e, k, d);
+  }catch(x){ $('#erro').textContent = x.name === 'OperationError' ? 'Senha incorreta.' : x instanceof TypeError ? 'Sem conexão. Tente de novo.' : x.message; }
+  b.disabled = false; b.textContent = 'Abrir';
+};
+(async () => {
+  try{
+    const g = await banco('readonly', s => s.get('k'));
+    if (g){ const e = await baixar(); if (e.salt === g.salt) return await entrou(e, g.k, await abrir(e, g.k)); }
+  }catch(x){ if (x.name !== 'OperationError') $('#erro').textContent = x instanceof TypeError ? 'Sem conexão. Tente de novo.' : x.message || ''; }
+  $('#trava').hidden = false;
+})();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && D && Date.now() - (window.ult||0) > 60000){ window.ult = Date.now(); atualizar(); } });
+addEventListener('resize', () => { clearTimeout(window.rz); window.rz = setTimeout(() => { if (D) desenhar(); }, 200); });
+</script>
+</body>
+</html>
