@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 const API = 'https://api.zerion.io/v1';
 const ARQ = 'saldo.json';
+const ARQ_MANUAL = 'manuais.json'; // valores editados pelo dash, também cifrados
 const ITER = 600000;
 const espera = ms => new Promise(r => setTimeout(r, ms));
 
@@ -19,6 +20,14 @@ const CONHECIDOS = [
   [/morpho/i, 'Morpho', 'Stables'],
   [/venice|vvv/i, 'VVV (staked)', 'Outros'],
 ];
+
+// Cotação oficial em ETH, lida nos contratos (o preço da Zerion atrasa em relação ao ETH)
+const TAXAS = {
+  LIQUIDETH: ['0x0d05D94a5F1E76C18fbeB7A13d17C8a314088198', '0x679aefce'],
+  WEETH: ['0xCd5fE23C85820F7B72D0926FC9b05b43E359b7ee', '0x679aefce'],
+  WSTETH: ['0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0', '0x035faf82'],
+};
+const RPCS = ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://cloudflare-eth.com'];
 
 export class ErroZerion extends Error {
   constructor(msg, passageiro) { super(msg); this.passageiro = passageiro; }
@@ -42,7 +51,7 @@ export function precoNasPosicoes(carteiras, teste) {
 }
 
 // carteiras: [{rotulo, posicoes:[attributes da Zerion]}]
-export function montar(carteiras, cfg, px) {
+export function montar(carteiras, cfg, px, taxas = {}, edits = {}) {
   const blocos = { BTC: {}, ETH: {}, Stables: {}, Outros: {} };
   const add = (b, nome, usd, q = 0, un = '') => {
     const l = blocos[b][nome] ??= { u: 0, q: 0, unit: un };
@@ -50,6 +59,7 @@ export function montar(carteiras, cfg, px) {
   };
   // ETH e BTC sempre em equivalente (1 weETH vale mais que 1 ETH)
   const qtd = (b, sym, usd, q) => {
+    if (b === 'ETH' && taxas[sym.toUpperCase()]) return q * taxas[sym.toUpperCase()];
     if (b === 'ETH') return ['ETH', 'WETH'].includes(sym.toUpperCase()) ? q : usd / px.ETH;
     if (b === 'BTC') return grupo(sym) === 'BTC' ? q : usd / px.BTC;
     return ehVVV(sym) ? q : 0;
@@ -69,9 +79,10 @@ export function montar(carteiras, cfg, px) {
       const naCarteira = a.position_type === 'wallet';
       if (naCarteira && contratos(a.fungible_info).some(x => recibos.has(x))) continue;
       const sinal = a.position_type === 'loan' ? -1 : 1; // dívida desconta
-      const usd = bruto * sinal;
       const q = Math.abs(a.quantity?.float || 0) * sinal;
       const sym = a.fungible_info?.symbol || a.name || '?';
+      const taxa = taxas[sym.toUpperCase()];
+      const usd = taxa ? q * taxa * px.ETH : bruto * sinal;
       const app = a.application_metadata?.name || a.protocol || '';
 
       const k = CONHECIDOS.find(([re]) => re.test(app) || re.test(sym));
@@ -91,13 +102,16 @@ export function montar(carteiras, cfg, px) {
   for (const m of cfg.manuais || []) {
     if (!blocos[m.bloco]) throw new Error(`DASH_CONFIG: bloco "${m.bloco}" não existe (use BTC, ETH, Stables ou Outros)`);
     const temPreco = m.bloco === 'BTC' || m.bloco === 'ETH';
-    add(m.bloco, m.nome, temPreco ? m.qtd * px[m.bloco] : m.usd, temPreco ? m.qtd : 0, temPreco ? m.bloco : '');
+    const ed = edits[m.nome], v = ed ? ed.v : temPreco ? m.qtd : m.usd;
+    if (!(v >= 0)) throw new Error(`DASH_CONFIG: valor inválido em "${m.nome}"`);
+    add(m.bloco, m.nome, temPreco ? v * px[m.bloco] : v, temPreco ? v : 0, temPreco ? m.bloco : '');
+    Object.assign(blocos[m.bloco][m.nome], { m: 1, em: ed?.em || null });
   }
   const out = {};
   for (const [b, ls] of Object.entries(blocos))
     out[b] = Object.entries(ls)
-      .map(([n, l]) => ({ n, u: l.u, q: l.q, unit: l.unit }))
-      .filter(l => Math.abs(l.u) >= (b === 'Outros' ? 100 : 5))
+      .map(([n, l]) => ({ n, u: l.u, q: l.q, unit: l.unit, ...(l.m && { m: 1, em: l.em }) }))
+      .filter(l => l.m || Math.abs(l.u) >= (b === 'Outros' ? 100 : 5))
       .sort((a, z) => z.u - a.u);
   return out;
 }
@@ -164,6 +178,20 @@ async function json(url) {
   return r.json();
 }
 
+export async function lerTaxas() {
+  const out = {};
+  for (const [sym, [to, data]] of Object.entries(TAXAS)) for (const u of RPCS) {
+    try {
+      const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to, data }, 'latest'] }) });
+      const v = Number(BigInt((await r.json()).result)) / 1e18;
+      if (v >= 1 && v < 2) { out[sym] = v; break; }
+    } catch { /* tenta o próximo nó */ }
+  }
+  return out;
+}
+const ler = async arq => { try { return JSON.parse(await readFile(arq, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+
 async function principal() {
   const { ZERION_KEY: key, DASH_SENHA: senha, DASH_CONFIG: bruto } = process.env;
   for (const [n, v] of Object.entries({ ZERION_KEY: key, DASH_SENHA: senha, DASH_CONFIG: bruto })) if (!v) throw new Error(`Falta o secret ${n}`);
@@ -171,11 +199,16 @@ async function principal() {
   let cfg;
   try { cfg = JSON.parse(bruto); } catch { throw new Error('DASH_CONFIG não é um JSON válido'); }
 
-  let antigo = null, env = null;
-  try { env = JSON.parse(await readFile(ARQ, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  let antigo = null, edits = {};
+  const env = await ler(ARQ), envM = await ler(ARQ_MANUAL);
   if (env) {
     try { antigo = await decifrar(env, senha); }
     catch { throw new Error('A senha mudou e não abre o saldo.json atual. Volte a senha antiga, ou apague saldo.json do repositório (perde o histórico).'); }
+  }
+
+  if (envM) {
+    try { edits = await decifrar(envM, senha); }
+    catch { throw new Error('A senha atual não abre o manuais.json. Apague esse arquivo do repositório e edite os valores de novo no dash.'); }
   }
 
   try {
@@ -196,9 +229,14 @@ async function principal() {
     const fx = await json('https://open.er-api.com/v6/latest/USD').then(j => j.rates.BRL).catch(() => antigo?.fx || null);
 
     if (!carteiras.some(c => c.posicoes.length)) throw new ErroZerion('Zerion respondeu sem nenhuma posição', true);
-    const blocos = montar(carteiras, cfg, px);
+    const taxas = { ...antigo?.taxas, ...await lerTaxas() };
+    if (!taxas.LIQUIDETH) throw new ErroZerion('Sem a cotação do liquidETH agora', true);
+    const blocos = montar(carteiras, cfg, px, taxas, edits);
     const d = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
-    const novo = { em: new Date().toISOString(), px, fx, blocos, hist: anexar(antigo?.hist, { d, ...resumo(blocos) }) };
+    const novo = { em: new Date().toISOString(), px, fx, taxas, blocos,
+      // sem taxas = coletado com a conta antiga, que dava ETH a menos: recomeça o histórico
+      hist: anexar(antigo?.taxas ? antigo.hist : [], { d, ...resumo(blocos) }),
+    };
     await writeFile(ARQ, JSON.stringify(await cifrar(novo, senha, env?.salt)));
     console.log('Saldo atualizado e cifrado.'); // log é público: nunca imprimir valores
   } catch (e) {

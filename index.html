@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://api.binance.com https://open.er-api.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://api.binance.com https://open.er-api.com https://api.github.com; form-action 'none'; base-uri 'none'">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0a0c10">
@@ -50,6 +50,11 @@ h2{font-size:16px;font-weight:600}
 details{margin-top:8px}summary{color:var(--mut);font-size:13px;cursor:pointer;padding:8px 0}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;padding:5px 0;font-weight:400}th{color:var(--mut)}td:first-child,th:first-child{text-align:left}
 .rol{max-height:260px;overflow:auto}
+dialog{margin:auto;width:min(360px,calc(100% - 32px));border:0;border-radius:18px;padding:20px;background:#1a2029;color:var(--fg)}dialog::backdrop{background:#000a}
+dialog form{display:grid;gap:10px}dialog input{width:100%;font-size:16px;padding:12px 14px;border-radius:12px;border:1px solid #343d4b;background:var(--bg)}
+dialog .bts{display:flex;gap:8px;margin-top:4px}dialog .bts button{flex:1;border-radius:12px;border:1px solid #343d4b}dialog .bts .ok{background:var(--acc);color:#0a0c10;font-weight:600}dialog button:disabled{opacity:.6}dialog a{color:var(--fg)}
+#derro{color:var(--bad);font-size:14px}
+.ed{min-height:32px;padding:0 6px;margin-left:2px;font-size:13px;color:var(--mut);text-decoration:underline;text-underline-offset:3px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -63,11 +68,21 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:right;
   <div id="erro" role="alert"></div>
 </form>
 <main id="app" hidden></main>
+<dialog id="dlg" aria-labelledby="dtit"><form id="dform">
+  <h2 id="dtit"></h2>
+  <label class="mut peq" for="dval" id="drot"></label>
+  <input id="dval" inputmode="decimal" autocomplete="off" required>
+  <div class="peq mut" id="dprev"></div>
+  <div id="dtok" hidden><label class="mut peq" for="dtk">Token do GitHub (só na primeira vez neste aparelho)</label><input id="dtk" type="password" autocomplete="off" style="margin-top:6px"></div>
+  <div id="derro" role="alert"></div>
+  <div class="bts"><button type="button" id="dcanc">Cancelar</button><button class="ok" id="dok">Salvar</button></div>
+</form></dialog>
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
 const BL = ['BTC','ETH','Stables','Outros'], COR = {BTC:'var(--btc)',ETH:'var(--eth)',Stables:'var(--st)',Outros:'var(--out)'};
 let D = null, K = null, SALT = '', oculto = ler('oculto') === '1', periodo = '30', recado = '';
+const ITER = 600000;
 function ler(k){ try{ return localStorage.getItem('dash_'+k); }catch{ return null; } }
 function gravar(k,v){ try{ localStorage.setItem('dash_'+k,v); }catch{} }
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#'+c.charCodeAt(0)+';');
@@ -89,11 +104,74 @@ function banco(modo, f){ return new Promise((ok,no) => {
 const de64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function derivar(senha, e){
   const b = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:de64(e.salt),iterations:e.iter}, b, {name:'AES-GCM',length:256}, false, ['decrypt']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:de64(e.salt),iterations:e.iter}, b, {name:'AES-GCM',length:256}, false, ['encrypt','decrypt']);
 }
 async function abrir(e, k){
   const p = await crypto.subtle.decrypt({name:'AES-GCM',iv:de64(e.iv)}, k, de64(e.dados));
   return JSON.parse(new TextDecoder().decode(p));
+}
+const p64 = u => { let s = ''; for (const c of u) s += String.fromCharCode(c); return btoa(s); };
+async function fechar(obj){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const d = await crypto.subtle.encrypt({name:'AES-GCM',iv}, K, new TextEncoder().encode(JSON.stringify(obj)));
+  return {v:1, iter:ITER, salt:SALT, iv:p64(iv), dados:p64(new Uint8Array(d))};
+}
+const pegar = async c => { try{ const e = await banco('readonly', s => s.get(c)); return e ? await abrir(e, K) : null; }catch{ return null; } };
+const guardar = async (c, o) => { const e = await fechar(o); await banco('readwrite', s => s.put(e, c)); };
+
+// ---- valores manuais ----
+let PEND = {};
+function aplicar(){ // mostra a edição na hora, até a coleta do GitHub trazer o valor novo
+  for (const b of BL) for (const l of D.blocos[b]) { const p = l.m && PEND[l.n];
+    if (p && (!l.em || l.em < p.em)){ l.em = p.em; if (l.unit){ l.q = p.v; l.u = p.v * D.px[b]; } else l.u = p.v; } }
+}
+function numero(t, eth){
+  t = t.replace(/[^\d.,]/g,''); if (!t) return NaN;
+  if (t.includes(',')) t = t.replace(/\./g,'').replace(',','.');
+  else if (!eth && /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g,'');
+  return /^\d*\.?\d*$/.test(t) ? parseFloat(t) : NaN;
+}
+const DONO = location.hostname.split('.')[0], REPO = location.pathname.split('/')[1];
+async function publicar(nome, item, tk){
+  const u = `https://api.github.com/repos/${DONO}/${REPO}/contents/manuais.json`, hd = {Authorization:'Bearer '+tk, Accept:'application/vnd.github+json'};
+  for (let t = 0; ; t++){
+    const r = await fetch(u + '?ref=main&_=' + Date.now(), {headers:hd, cache:'no-store'});
+    if (r.status === 401) throw Object.assign(new Error('O GitHub recusou o token. Cole outro.'), {tk:1});
+    if (!r.ok && r.status !== 404) throw Object.assign(new Error('O GitHub respondeu ' + r.status + '. Confira o token.'), {tk:1});
+    let sha, atual = {};
+    if (r.ok){ const j = await r.json(); sha = j.sha; atual = await abrir(JSON.parse(atob(j.content.replace(/\s/g,''))), K); }
+    atual[nome] = item;
+    const w = await fetch(u, {method:'PUT', headers:hd, body:JSON.stringify({message:'manual', branch:'main', sha, content:btoa(JSON.stringify(await fechar(atual)))})});
+    if (w.ok) return;
+    if (w.status === 409 && t < 2) continue;
+    throw Object.assign(new Error(w.status === 403 || w.status === 404 ? 'O token não tem permissão. Precisa de Contents: Read and write no repositório ' + REPO + '.' : 'Não salvou (' + w.status + '). Tente de novo.'), {tk: w.status === 403 || w.status === 404});
+  }
+}
+async function editar(b, nome){
+  const l = D.blocos[b].find(x => x.n === nome), un = l.unit, dl = $('#dlg'), val = $('#dval');
+  let tk = await pegar('tk');
+  $('#dtit').textContent = nome; $('#drot').textContent = 'Saldo atual em ' + (un || 'US$');
+  val.value = (un ? l.q : Math.round(l.u*100)/100).toLocaleString('pt-BR',{maximumFractionDigits:8,useGrouping:false});
+  $('#dtok').hidden = !!tk; $('#dtk').value = ''; $('#derro').textContent = '';
+  const prev = () => { const v = numero(val.value, un); $('#dprev').textContent = isNaN(v) ? 'Digite um número.' : 'Vai salvar: ' + (un ? v.toLocaleString('pt-BR',{maximumFractionDigits:8}) + ' ' + un : 'US$ ' + v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})); };
+  val.oninput = prev; prev(); dl.showModal(); val.select();
+  $('#dcanc').onclick = () => dl.close();
+  $('#dform').onsubmit = async ev => {
+    ev.preventDefault(); const v = numero(val.value, un), novo = tk || $('#dtk').value.trim(), bt = $('#dok');
+    if (isNaN(v)) return; if (!novo){ $('#derro').textContent = 'Cole o token do GitHub.'; return; }
+    bt.disabled = true; bt.textContent = 'Salvando…'; $('#derro').textContent = '';
+    try{
+      const item = {v, em:new Date().toISOString()};
+      await publicar(nome, item, novo);
+      PEND[nome] = item;
+      try{ await guardar('tk', novo); await guardar('pend', PEND); }catch{}
+      aplicar(); dl.close(); desenhar();
+    }catch(x){
+      $('#derro').textContent = x instanceof TypeError ? 'Sem conexão. Não foi salvo.' : x.name === 'OperationError' ? 'A senha mudou. Saia e entre de novo.' : x.message;
+      if (x.tk){ tk = null; $('#dtok').hidden = false; }
+    }
+    bt.disabled = false; bt.textContent = 'Salvar';
+  };
 }
 async function baixar(){
   const r = await fetch('saldo.json?_=' + Date.now(), {cache:'no-store'});
@@ -120,7 +198,7 @@ async function atualizar(){
   try{
     const e = await baixar();
     if (e.salt !== SALT) return sair();
-    D = await abrir(e, K);
+    D = await abrir(e, K); aplicar();
   }catch(x){ recado = x.name === 'OperationError' ? 'A senha mudou. Saia e entre de novo.' : x instanceof TypeError ? 'Sem conexão. Mostrando o último saldo.' : x.message; }
   if (D){ await precos(); desenhar(); }
 }
@@ -146,7 +224,7 @@ function desenhar(){
     const un = b === 'BTC' || b === 'ETH' ? b : '';
     return `<section><div class="lin"><h2>${b}</h2><span class="num" style="font-weight:600">${usd(tot[b])}</span></div>
       ${un ? `<div class="mut peq num">${M(qt(qtd[b]) + ' ' + un)}</div>` : ''}
-      ${ls.map(l => `<div class="linha"><div class="lin"><span>${esc(l.n)}</span><span class="val"><span class="num">${usd(l.u)}</span>${l.unit && l.q ? ` <span class="mut peq num">${M(qt(l.q)+' '+esc(l.unit))}</span>` : ''}</span></div>
+      ${ls.map(l => `<div class="linha"><div class="lin"><span>${esc(l.n)}${l.m ? ` <button class="ed" data-b="${b}" data-n="${esc(l.n)}" aria-label="Editar ${esc(l.n)}">Editar</button>` : ''}</span><span class="val"><span class="num">${usd(l.u)}</span>${l.unit && l.q ? ` <span class="mut peq num">${M(qt(l.q)+' '+esc(l.unit))}</span>` : ''}</span></div>${l.m ? `<div class="mut" style="font-size:12px">manual${l.em ? ', atualizado em ' + new Date(l.em).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}) : ''}</div>` : ''}
         ${ls.length > 1 ? `<div class="barra"><i style="width:${Math.max(Math.abs(l.u)/max*100,1)}%;background:${l.u<0?'var(--bad)':COR[b]}"></i></div>` : ''}</div>`).join('')}${delta}</section>`;
   };
   $('#app').innerHTML = `
@@ -164,6 +242,7 @@ function desenhar(){
     <div style="text-align:center;margin-top:16px"><button id="sair" class="mut peq">Sair deste aparelho</button></div>`;
   $('#olho').onclick = () => { oculto = !oculto; gravar('oculto', oculto?'1':'0'); desenhar(); };
   $('#bt').onclick = atualizar; $('#sair').onclick = sair;
+  document.querySelectorAll('.ed').forEach(x => x.onclick = () => editar(x.dataset.b, x.dataset.n));
   evolucao(g);
 }
 function evolucao(g){
@@ -199,8 +278,8 @@ function evolucao(g){
   gr.onpointermove = mostrar; gr.onpointerdown = mostrar; gr.onpointerleave = fora; gr.onpointercancel = fora;
 }
 
-async function entrou(e, k, dados){ K = k; SALT = e.salt; D = dados; $('#trava').hidden = true; $('#app').hidden = false; desenhar(); await precos(); desenhar(); }
-async function sair(){ try{ await banco('readwrite', s => s.delete('k')); }catch{} location.reload(); }
+async function entrou(e, k, dados){ K = k; SALT = e.salt; D = dados; PEND = await pegar('pend') || {}; aplicar(); $('#trava').hidden = true; $('#app').hidden = false; desenhar(); await precos(); desenhar(); }
+async function sair(){ try{ await banco('readwrite', s => s.clear()); }catch{} location.reload(); }
 $('#trava').onsubmit = async ev => {
   ev.preventDefault(); const b = $('#entrar'); b.disabled = true; b.textContent = 'Abrindo…'; $('#erro').textContent = '';
   try{
@@ -213,7 +292,7 @@ $('#trava').onsubmit = async ev => {
 (async () => {
   try{
     const g = await banco('readonly', s => s.get('k'));
-    if (g){ const e = await baixar(); if (e.salt === g.salt) return await entrou(e, g.k, await abrir(e, g.k)); }
+    if (g && g.k.usages.includes('encrypt')){ const e = await baixar(); if (e.salt === g.salt) return await entrou(e, g.k, await abrir(e, g.k)); }
   }catch(x){ if (x.name !== 'OperationError') $('#erro').textContent = x instanceof TypeError ? 'Sem conexão. Tente de novo.' : x.message || ''; }
   $('#trava').hidden = false;
 })();
