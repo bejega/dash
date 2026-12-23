@@ -8,6 +8,7 @@ const API = 'https://api.zerion.io/v1';
 const ARQ = 'saldo.json';
 const ARQ_MANUAL = 'manuais.json'; // valores editados pelo dash, também cifrados
 const ITER = 600000;
+const CONTA = 2; // versão do cálculo
 const espera = ms => new Promise(r => setTimeout(r, ms));
 
 const STABLES = ['USDC','USDT','DAI','USDS','FDUSD','PYUSD','TUSD','USDP','FRAX','GHO','LUSD','CRVUSD','BUSD','USD1','RLUSD','CSUSDL','SUSDS','USDCE'];
@@ -82,7 +83,9 @@ export function montar(carteiras, cfg, px, taxas = {}, edits = {}) {
       const q = Math.abs(a.quantity?.float || 0) * sinal;
       const sym = a.fungible_info?.symbol || a.name || '?';
       const taxa = taxas[sym.toUpperCase()];
-      const usd = taxa ? q * taxa * px.ETH : bruto * sinal;
+      // stable a até 1% da paridade conta 1 = US$ 1, como nos apps; se descolar mais, vale o preço de mercado
+      const naParidade = grupo(sym) === 'Stables' && q && Math.abs(bruto / Math.abs(q) - 1) <= 0.01;
+      const usd = taxa ? q * taxa * px.ETH : naParidade ? q : bruto * sinal;
       const app = a.application_metadata?.name || a.protocol || '';
 
       const k = CONHECIDOS.find(([re]) => re.test(app) || re.test(sym));
@@ -234,13 +237,18 @@ async function principal() {
     const blocos = montar(carteiras, cfg, px, taxas, edits);
     const d = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
     const novo = { em: new Date().toISOString(), px, fx, taxas, blocos,
-      // sem taxas = coletado com a conta antiga, que dava ETH a menos: recomeça o histórico
-      hist: anexar(antigo?.taxas ? antigo.hist : [], { d, ...resumo(blocos) }),
+      // mudou a forma de calcular: recomeça o histórico para a correção não parecer ganho ou perda
+      conta: CONTA, hist: anexar(antigo?.conta === CONTA ? antigo.hist : [], { d, ...resumo(blocos) }),
     };
     await writeFile(ARQ, JSON.stringify(await cifrar(novo, senha, env?.salt)));
     console.log('Saldo atualizado e cifrado.'); // log é público: nunca imprimir valores
   } catch (e) {
-    if (e.passageiro && antigo) { console.log('::warning::' + e.message + ' Mantido o saldo anterior.'); return; }
+    if (e.passageiro && antigo) {
+      // aviso sem dado sensível, fora da parte cifrada, para o dash mostrar o motivo
+      await writeFile(ARQ, JSON.stringify({ ...env, falha: { em: new Date().toISOString(), msg: e.message } }));
+      console.log('::warning::' + e.message + ' Mantido o saldo anterior.');
+      return;
+    }
     throw e;
   }
 }

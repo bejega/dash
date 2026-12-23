@@ -33,7 +33,7 @@ button{cursor:pointer;background:none;border:0;min-height:44px;-webkit-tap-highl
 .topo button{padding:0 10px;color:var(--mut);font-size:14px}
 .total{font-size:clamp(38px,11vw,52px);font-weight:650;letter-spacing:-.025em;line-height:1.05}
 .sub{margin-top:6px;font-size:17px;color:var(--mut)}
-.cot{display:flex;flex-wrap:wrap;gap:4px 18px;margin:14px 0 24px;font-size:13px;color:var(--mut)}.cot b{color:var(--fg);font-weight:500}
+.cot{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:14px;font-size:13px;color:var(--mut)}.cot b{color:var(--fg);font-weight:500}
 .seg{display:flex;gap:2px;height:10px;margin-bottom:12px}.seg i{display:block;border-radius:2px;min-width:3px}
 .seg i:first-child{border-radius:5px 2px 2px 5px}.seg i:last-child{border-radius:2px 5px 5px 2px}
 .leg{display:grid;gap:6px;margin-bottom:8px;font-size:14px}
@@ -55,6 +55,8 @@ dialog form{display:grid;gap:10px}dialog input{width:100%;font-size:16px;padding
 dialog .bts{display:flex;gap:8px;margin-top:4px}dialog .bts button{flex:1;border-radius:12px;border:1px solid #343d4b}dialog .bts .ok{background:var(--acc);color:#0a0c10;font-weight:600}dialog button:disabled{opacity:.6}dialog a{color:var(--fg)}
 #derro{color:var(--bad);font-size:14px}
 .ed{min-height:32px;padding:0 6px;margin-left:2px;font-size:13px;color:var(--mut);text-decoration:underline;text-underline-offset:3px}
+.stat{display:grid;gap:4px;margin:14px 0 24px;font-size:13px;color:var(--mut)}.stat b{color:var(--fg);font-weight:500}.stat a{color:inherit}
+.stat i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--ok)}.stat .av i{background:var(--warn)}.stat .er i{background:var(--bad)}.stat .av,.stat .er{color:var(--fg)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -73,7 +75,7 @@ dialog .bts{display:flex;gap:8px;margin-top:4px}dialog .bts button{flex:1;border
   <label class="mut peq" for="dval" id="drot"></label>
   <input id="dval" inputmode="decimal" autocomplete="off" required>
   <div class="peq mut" id="dprev"></div>
-  <div id="dtok" hidden><label class="mut peq" for="dtk">Token do GitHub (só na primeira vez neste aparelho)</label><input id="dtk" type="password" autocomplete="off" style="margin-top:6px"></div>
+  <div id="dtok" hidden><label class="mut peq" for="dtk">Token do GitHub</label><input id="dtk" type="password" autocomplete="off" style="margin-top:6px"></div>
   <div id="derro" role="alert"></div>
   <div class="bts"><button type="button" id="dcanc">Cancelar</button><button class="ok" id="dok">Salvar</button></div>
 </form></dialog>
@@ -132,21 +134,24 @@ function numero(t, eth){
   return /^\d*\.?\d*$/.test(t) ? parseFloat(t) : NaN;
 }
 const DONO = location.hostname.split('.')[0], REPO = location.pathname.split('/')[1];
-async function publicar(nome, item, tk){
-  const u = `https://api.github.com/repos/${DONO}/${REPO}/contents/manuais.json`, hd = {Authorization:'Bearer '+tk, Accept:'application/vnd.github+json'};
+async function enviar(tk, arq, montar, msg){
+  const u = `https://api.github.com/repos/${DONO}/${REPO}/contents/${arq}`, hd = {Authorization:'Bearer '+tk, Accept:'application/vnd.github+json'};
   for (let t = 0; ; t++){
     const r = await fetch(u + '?ref=main&_=' + Date.now(), {headers:hd, cache:'no-store'});
-    if (r.status === 401) throw Object.assign(new Error('O GitHub recusou o token. Cole outro.'), {tk:1});
+    if (r.status === 401) throw Object.assign(new Error('O GitHub recusou o token (vencido ou revogado). Cole outro em Editar.'), {tk:1});
     if (!r.ok && r.status !== 404) throw Object.assign(new Error('O GitHub respondeu ' + r.status + '. Confira o token.'), {tk:1});
-    let sha, atual = {};
-    if (r.ok){ const j = await r.json(); sha = j.sha; atual = await abrir(JSON.parse(atob(j.content.replace(/\s/g,''))), K); }
-    atual[nome] = item;
-    const w = await fetch(u, {method:'PUT', headers:hd, body:JSON.stringify({message:'manual', branch:'main', sha, content:btoa(JSON.stringify(await fechar(atual)))})});
+    let sha, atual = null;
+    if (r.ok){ const j = await r.json(); sha = j.sha; atual = atob(j.content.replace(/\s/g,'')); }
+    const w = await fetch(u, {method:'PUT', headers:hd, body:JSON.stringify({message:msg, branch:'main', sha, content:btoa(await montar(atual))})});
     if (w.ok) return;
-    if (w.status === 409 && t < 2) continue;
-    throw Object.assign(new Error(w.status === 403 || w.status === 404 ? 'O token não tem permissão. Precisa de Contents: Read and write no repositório ' + REPO + '.' : 'Não salvou (' + w.status + '). Tente de novo.'), {tk: w.status === 403 || w.status === 404});
+    if (w.status === 409 && t < 3){ await new Promise(r => setTimeout(r, 1500)); continue; }
+    const p = w.status === 403 || w.status === 404;
+    throw Object.assign(new Error(p ? 'O token não tem permissão. Precisa de Contents: Read and write no repositório ' + REPO + '.' : 'O GitHub não aceitou (' + w.status + '). Tente de novo.'), {tk:p});
   }
 }
+const publicar = (nome, item, tk) => enviar(tk, 'manuais.json', async t => {
+  const o = t ? await abrir(JSON.parse(t), K) : {}; o[nome] = item; return JSON.stringify(await fechar(o));
+}, 'manual');
 async function editar(b, nome){
   const l = D.blocos[b].find(x => x.n === nome), un = l.unit, dl = $('#dlg'), val = $('#dval');
   let tk = await pegar('tk');
@@ -168,7 +173,7 @@ async function editar(b, nome){
       aplicar(); dl.close(); desenhar();
     }catch(x){
       $('#derro').textContent = x instanceof TypeError ? 'Sem conexão. Não foi salvo.' : x.name === 'OperationError' ? 'A senha mudou. Saia e entre de novo.' : x.message;
-      if (x.tk){ tk = null; $('#dtok').hidden = false; }
+      if (x.tk){ tk = null; banco('readwrite', s => s.delete('tk')).catch(() => {}); $('#dtok').hidden = false; }
     }
     bt.disabled = false; bt.textContent = 'Salvar';
   };
@@ -188,19 +193,66 @@ async function precos(){
   if (+b.value?.price > 0) D.px.BTC = +b.value.price;
   if (+e.value?.price > 0) D.px.ETH = +e.value.price;
   if (f.value?.rates?.BRL > 0) D.fx = f.value.rates.BRL;
-  D.vivo = +b.value?.price > 0 && +e.value?.price > 0;
+  PRECO = Date.now(); D.vivo = +b.value?.price > 0 && +e.value?.price > 0;
   for (const bl of ['BTC','ETH']) for (const l of D.blocos[bl]) l.u = l.q * D.px[bl];
 }
 
-async function atualizar(){
-  const bt = $('#bt'); if (bt){ bt.disabled = true; bt.textContent = 'Atualizando…'; }
-  recado = '';
+let FALHA = null, COLETANDO = false, PRECO = null;
+const hora = d => new Date(d).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+const rotulo = t => { const b = $('#bt'); if (b){ b.disabled = !!t; b.textContent = t || 'Atualizar'; } };
+async function carregar(e){
+  e = e || await baixar();
+  if (e.salt !== SALT){ await sair(); return; }
+  D = await abrir(e, K); FALHA = e.falha || null; aplicar(); await precos();
+}
+async function atualizar(manual){
+  if (COLETANDO) return;
+  rotulo('Atualizando…'); recado = '';
+  try{ await carregar(); }
+  catch(x){ recado = x.name === 'OperationError' ? 'A senha mudou. Saia e entre de novo.' : x instanceof TypeError ? 'Sem conexão. Mostrando o último saldo.' : x.message; }
+  desenhar();
+  if (!recado) await coletar(manual);
+}
+// Pede uma coleta: grava pedido.json, e esse commit dispara a automação no GitHub
+async function coletar(manual){
+  const min = (Date.now() - new Date(D.em)) / 60000, ult = +ler('pedido') || 0;
+  if (manual ? min < 1 : min < 15 || Date.now() - ult < 600000) return;
+  const tk = await pegar('tk');
+  if (!tk){ if (manual){ recado = 'Preços atualizados. Para coletar posições na hora, salve algum valor em Editar com o token.'; desenhar(); } return; }
+  COLETANDO = true; gravar('pedido', Date.now()); desenhar();
+  const api = `https://api.github.com/repos/${DONO}/${REPO}`, ini = Date.now(), antes = D.em, fAntes = FALHA?.em;
   try{
-    const e = await baixar();
-    if (e.salt !== SALT) return sair();
-    D = await abrir(e, K); aplicar();
-  }catch(x){ recado = x.name === 'OperationError' ? 'A senha mudou. Saia e entre de novo.' : x instanceof TypeError ? 'Sem conexão. Mostrando o último saldo.' : x.message; }
-  if (D){ await precos(); desenhar(); }
+    await enviar(tk, 'pedido.json', async () => JSON.stringify({em:new Date().toISOString()}), 'coletar');
+    for (let i = 0; ; i++){
+      await new Promise(r => setTimeout(r, window.PASSO || 8000));
+      const e = await baixar().catch(() => null);
+      if (e && (e.falha?.em || null) !== (fAntes || null) && e.falha){ await carregar(e); break; }
+      if (e){ const d = await abrir(e, K).catch(() => null); if (d && d.em !== antes){ await carregar(e); break; } }
+      if (i % 3 === 2){ const f = await rodada(); if (f && f.fim > ini) { ROD = f; break; } }
+      if (Date.now() - ini > 300000) throw new Error('A coleta está demorando mais que o normal. O saldo entra sozinho quando terminar.');
+    }
+  }catch(x){ recado = x instanceof TypeError ? 'Sem conexão. Não consegui pedir a coleta.' : x.message; }
+  COLETANDO = false; desenhar();
+}
+// última rodada do GitHub, só se terminou em erro
+let ROD = null;
+async function rodada(){
+  try{
+    const r = await fetch(`https://api.github.com/repos/${DONO}/${REPO}/actions/workflows/atualizar.yml/runs?per_page=1&status=completed&_=` + Date.now(), {cache:'no-store'});
+    const w = r.ok && (await r.json()).workflow_runs[0];
+    return w && w.conclusion === 'failure' ? {fim:+new Date(w.updated_at), url:'https://github.com/' + DONO + '/' + REPO + '/actions/runs/' + (+w.id)} : null;
+  }catch{ return null; }
+}
+function status(){
+  const id = idade(), em = +new Date(D.em), rod = ROD && ROD.fim > em ? ROD : null, fal = FALHA && +new Date(FALHA.em) > em ? FALHA : null;
+  const quando = `${new Date(em).toDateString() === new Date().toDateString() ? '' : new Date(em).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}) + ' '}${hora(em)}, há ${id.t}`;
+  const l = [];
+  if (COLETANDO) l.push(['av', 'Coletando na Zerion agora, leva cerca de 1 min…']);
+  l.push([id.velho || rod || fal ? 'av' : '', `Posições: <b>${quando}</b>`]);
+  if (rod) l.push(['er', `Coleta das ${hora(rod.fim)} deu erro. <a href="${rod.url}" target="_blank" rel="noopener">Ver motivo</a>`]);
+  else if (fal) l.push(['er', `Tentativa das ${hora(fal.em)} falhou. ${esc(fal.msg)}`]);
+  l.push(D.vivo ? ['', `Preços: <b>ao vivo, ${hora(PRECO)}</b>`] : ['av', PRECO ? 'Preços ao vivo indisponíveis, usando os da coleta' : 'Buscando preços…']);
+  return l.map(([c,t]) => `<div class="${c}"><i></i>${t}</div>`).join('');
 }
 
 function idade(){
@@ -212,7 +264,7 @@ function desenhar(){
   const tot = {}, qtd = {};
   for (const b of BL){ tot[b] = D.blocos[b].reduce((s,l)=>s+l.u,0); qtd[b] = D.blocos[b].reduce((s,l)=>s+(l.q||0),0); }
   const g = BL.reduce((s,b)=>s+tot[b],0), pos = BL.reduce((s,b)=>s+Math.max(tot[b],0),0) || 1;
-  const id = idade(), h0 = D.hist[0];
+  const h0 = D.hist[0];
   const bloco = b => {
     const ls = D.blocos[b]; if (!ls.length) return '';
     const max = Math.max(...ls.map(l=>Math.abs(l.u)),1);
@@ -228,12 +280,13 @@ function desenhar(){
         ${ls.length > 1 ? `<div class="barra"><i style="width:${Math.max(Math.abs(l.u)/max*100,1)}%;background:${l.u<0?'var(--bad)':COR[b]}"></i></div>` : ''}</div>`).join('')}${delta}</section>`;
   };
   $('#app').innerHTML = `
-    <div class="topo"><span class="peq" style="color:${id.velho?'var(--warn)':'var(--mut)'}">${id.velho?'Saldo antigo: ':'Saldo de '}${id.t} atrás</span>
-      <span class="acoes"><button id="olho" aria-pressed="${oculto}">${oculto?'Mostrar':'Ocultar'}</button><button id="bt">Atualizar</button></span></div>
+    <div class="topo"><span class="peq mut">Total</span>
+      <span class="acoes"><button id="olho" aria-pressed="${oculto}">${oculto?'Mostrar':'Ocultar'}</button><button id="bt" ${COLETANDO?'disabled':''}>${COLETANDO?'Coletando…':'Atualizar'}</button></span></div>
     <div class="total">${usd(g)}</div>
     <div class="sub">${D.fx ? brl(g*D.fx) : ''}</div>
     ${recado ? `<div class="peq" role="status" style="color:var(--warn);margin-top:8px">${esc(recado)}</div>` : ''}
-    <div class="cot"><span>BTC <b class="num">US$ ${n0(D.px.BTC)}</b></span><span>ETH <b class="num">US$ ${n0(D.px.ETH)}</b></span>${D.fx?`<span>Dólar <b class="num">R$ ${D.fx.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</b></span>`:''}${D.vivo?'':'<span>preços da última coleta</span>'}</div>
+    <div class="cot"><span>BTC <b class="num">US$ ${n0(D.px.BTC)}</b></span><span>ETH <b class="num">US$ ${n0(D.px.ETH)}</b></span>${D.fx?`<span>Dólar <b class="num">R$ ${D.fx.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</b></span>`:''}</div>
+    <div class="stat" role="status">${status()}</div>
     <div class="seg" role="img" aria-label="${BL.map(b=>b+' '+pct(Math.max(tot[b],0)/pos*100)).join(', ')}">${BL.filter(b=>tot[b]>0).map(b=>`<i title="${b} ${pct(tot[b]/pos*100)}" style="flex:${tot[b]/pos} 0 0;background:${COR[b]}"></i>`).join('')}</div>
     <div class="leg">${BL.map(b=>`<div><span><i class="pt" style="background:${COR[b]}"></i>${b}</span><span class="num">${usd(tot[b])}</span><span class="num mut">${pct(Math.max(tot[b],0)/pos*100)}</span></div>`).join('')}</div>
     <div class="mut peq">Volátil ${pct((pos-Math.max(tot.Stables,0))/pos*100)}, estável ${pct(Math.max(tot.Stables,0)/pos*100)}</div>
@@ -241,7 +294,7 @@ function desenhar(){
     ${BL.map(bloco).join('')}
     <div style="text-align:center;margin-top:16px"><button id="sair" class="mut peq">Sair deste aparelho</button></div>`;
   $('#olho').onclick = () => { oculto = !oculto; gravar('oculto', oculto?'1':'0'); desenhar(); };
-  $('#bt').onclick = atualizar; $('#sair').onclick = sair;
+  $('#bt').onclick = () => atualizar(true); $('#sair').onclick = sair;
   document.querySelectorAll('.ed').forEach(x => x.onclick = () => editar(x.dataset.b, x.dataset.n));
   evolucao(g);
 }
@@ -278,7 +331,7 @@ function evolucao(g){
   gr.onpointermove = mostrar; gr.onpointerdown = mostrar; gr.onpointerleave = fora; gr.onpointercancel = fora;
 }
 
-async function entrou(e, k, dados){ K = k; SALT = e.salt; D = dados; PEND = await pegar('pend') || {}; aplicar(); $('#trava').hidden = true; $('#app').hidden = false; desenhar(); await precos(); desenhar(); }
+async function entrou(e, k, dados){ K = k; SALT = e.salt; D = dados; PEND = await pegar('pend') || {}; aplicar(); $('#trava').hidden = true; $('#app').hidden = false; FALHA = e.falha || null; desenhar(); await precos(); ROD = await rodada(); desenhar(); coletar(false); }
 async function sair(){ try{ await banco('readwrite', s => s.clear()); }catch{} location.reload(); }
 $('#trava').onsubmit = async ev => {
   ev.preventDefault(); const b = $('#entrar'); b.disabled = true; b.textContent = 'Abrindo…'; $('#erro').textContent = '';
@@ -296,7 +349,8 @@ $('#trava').onsubmit = async ev => {
   }catch(x){ if (x.name !== 'OperationError') $('#erro').textContent = x instanceof TypeError ? 'Sem conexão. Tente de novo.' : x.message || ''; }
   $('#trava').hidden = false;
 })();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && D && Date.now() - (window.ult||0) > 60000){ window.ult = Date.now(); atualizar(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && D && Date.now() - (window.ult||0) > 60000){ window.ult = Date.now(); atualizar(false); } });
+setInterval(() => { const s = $('.stat'); if (D && s && !document.hidden) s.innerHTML = status(); }, 30000);
 addEventListener('resize', () => { clearTimeout(window.rz); window.rz = setTimeout(() => { if (D) desenhar(); }, 200); });
 </script>
 </body>
